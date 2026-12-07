@@ -51,7 +51,8 @@ services:
       - app
       - reverb
     ports:
-      - "80:80"
+      # Solo accesible desde el propio VPS; el Nginx del host hace de entrada pública
+      - "127.0.0.1:${APP_PORT:-8081}:80"
 
   mysql:
     image: mysql:8.4
