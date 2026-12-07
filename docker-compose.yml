@@ -1,0 +1,76 @@
+x-app: &app
+  build:
+    context: .
+    target: php
+    args:
+      VITE_REVERB_APP_KEY: ${REVERB_APP_KEY}
+      VITE_REVERB_HOST: ${REVERB_HOST}
+      VITE_REVERB_PORT: ${REVERB_PORT:-443}
+      VITE_REVERB_SCHEME: ${REVERB_SCHEME:-https}
+  image: mi-app-laravel:latest
+  env_file: .env
+  restart: unless-stopped
+  depends_on:
+    - mysql
+    - redis
+  volumes:
+    - storage:/var/www/html/storage
+
+services:
+  # PHP-FPM: atiende las peticiones HTTP normales
+  app:
+    <<: *app
+
+  # Servidor WebSocket de Reverb
+  reverb:
+    <<: *app
+    command: php artisan reverb:start --host=0.0.0.0 --port=8080
+    ulimits:
+      nofile:
+        soft: 10000
+        hard: 10000
+
+  # Worker de colas: los eventos de broadcasting se envían en jobs
+  queue:
+    <<: *app
+    command: php artisan queue:work --sleep=1 --tries=3 --max-time=3600
+
+  # Nginx: sirve la app y hace proxy de /app y /apps hacia Reverb
+  nginx:
+    build:
+      context: .
+      target: web
+      args:
+        VITE_REVERB_APP_KEY: ${REVERB_APP_KEY}
+        VITE_REVERB_HOST: ${REVERB_HOST}
+        VITE_REVERB_PORT: ${REVERB_PORT:-443}
+        VITE_REVERB_SCHEME: ${REVERB_SCHEME:-https}
+    image: mi-app-laravel-web:latest
+    restart: unless-stopped
+    depends_on:
+      - app
+      - reverb
+    ports:
+      - "80:80"
+
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE}
+      MYSQL_USER: ${DB_USERNAME}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+    volumes:
+      - mysql:/var/lib/mysql
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redis:/data
+
+volumes:
+  storage:
+  mysql:
+  redis:
